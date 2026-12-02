@@ -625,7 +625,7 @@ describe("empty summary rejection", () => {
 	}
 
 	function summarize(streamFn: StreamFn) {
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-opus-4-8")!;
 		const messages = [createUserMessage("Fix the parser")];
 		return generateSummaryWithUsage(
 			messages,
@@ -663,7 +663,7 @@ describe("empty summary rejection", () => {
 		const preparation = prepareCompaction(entries, { enabled: true, reserveTokens: 0, keepRecentTokens: 1 })!;
 		expect(preparation).toBeDefined();
 		preparation.fileOps.read.add("src/parser.ts");
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-opus-4-8")!;
 		const streamFn = replyWith([{ type: "thinking", thinking: "..." }]);
 		await expect(
 			compact(preparation, model, "test-key", undefined, undefined, undefined, undefined, streamFn),
@@ -685,7 +685,7 @@ describe("summarization prompt goal rule", () => {
 		};
 		await generateSummaryWithUsage(
 			[createUserMessage("Fix the parser")],
-			getModel("anthropic", "claude-sonnet-4-5")!,
+			getModel("anthropic", "claude-opus-4-8")!,
 			undefined,
 			"test-key",
 			undefined,
