@@ -383,7 +383,7 @@ export function createShellToolDefinition(
 				if (capped) {
 					// One marker line replaces the truncation notice. It gives the omitted byte count and
 					// the temp file with the full output, so the result stays within the budget.
-					return { text: capped.content, details: { truncation, fullOutputPath: snapshot.fullOutputPath } };
+					return { text: capped.content, details: { truncation, ...outputFileDetails(snapshot) } };
 				}
 				let text = snapshot.content || emptyText;
 				let details: BashToolDetails | undefined;
