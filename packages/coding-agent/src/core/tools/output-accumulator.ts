@@ -176,6 +176,12 @@ export class OutputAccumulator {
 		return this.currentLineBytes;
 	}
 
+	/** The saved temp file path, or `undefined` when there is no file or it could not be saved. */
+	private get tempFilePath(): string | undefined {
+		const result = this.tempFile?.result;
+		return result?.kind === "saved" ? result.path : undefined;
+	}
+
 	/** The first `maxBytes` bytes of the output, decoded up to the last complete character. */
 	async readHead(maxBytes: number): Promise<string> {
 		if (!this.tempFilePath) {
