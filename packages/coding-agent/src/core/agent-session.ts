@@ -424,6 +424,7 @@ export function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigation
 		return { newLeafId: entry.parentId, editorText: contentText(entry.content, "") };
 	}
 	return { newLeafId: entry.id };
+}
 
 /**
  * One line added to the result of a tool call that repeats the previous call with the same output. It
@@ -461,6 +462,7 @@ function appendResultLine(content: Array<TextContent | ImageContent>, line: stri
 		return copy;
 	}
 	return [...content, { type: "text", text: line }];
+}
 
 // ============================================================================
 // AgentSession Class
