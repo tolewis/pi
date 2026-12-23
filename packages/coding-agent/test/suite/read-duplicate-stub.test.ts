@@ -2,6 +2,8 @@ import { utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ExtensionToolContext } from "../../src/core/extensions/types.ts";
+import { createReadToolDefinition } from "../../src/core/tools/read.ts";
 import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
 function getReadResults(harness: Harness): string[] {
@@ -94,5 +96,19 @@ describe("repeated read stub", () => {
 		const results = getReadResults(harness);
 		expect(results[1]).not.toContain("Unchanged since the last read");
 		expect(results[1]).toContain("beta");
+	});
+
+	it("returns the text again when stat gives no modification time or size", async () => {
+		const operations = {
+			access: async () => {},
+			readFile: async () => Buffer.from("alpha"),
+			stat: () => ({ isDirectory: () => false }),
+		};
+		const tool = createReadToolDefinition("/remote", { operations });
+		const ctx = { cwd: "/remote" } as ExtensionToolContext;
+		for (let read = 0; read < 2; read++) {
+			const result = await tool.execute("x", { path: "/remote/notes.txt" }, undefined, undefined, ctx);
+			expect(result.content).toEqual([{ type: "text", text: "alpha" }]);
+		}
 	});
 });

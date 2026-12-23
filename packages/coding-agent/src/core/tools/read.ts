@@ -61,6 +61,12 @@ export interface ReadToolDetails {
 	imageUnsupportedByModel?: string;
 }
 
+export interface ReadFileStats {
+	mtimeMs?: number;
+	size?: number;
+	isDirectory?: () => boolean;
+}
+
 /**
  * Pluggable operations for the read tool.
  * Override these to delegate file reading to remote systems (for example SSH).
@@ -81,8 +87,11 @@ export interface ReadOperations {
 	 * the signal aborts; the read tool also stops consuming the stream then.
 	 */
 	createReadStream?: (absolutePath: string, options: { signal?: AbortSignal }) => AsyncIterable<Uint8Array>;
-	/** File size and modification time, used to detect a repeated read. Without it, every read returns the text. */
-	stat?: (absolutePath: string) => Promise<{ mtimeMs: number; size: number }>;
+	/**
+	 * File size and modification time, used to detect a repeated read. Without it, or when it does not give both
+	 * (an operations object shared with ls may only answer isDirectory), every read returns the text.
+	 */
+	stat?: (absolutePath: string) => Promise<ReadFileStats> | ReadFileStats;
 }
 
 const defaultReadOperations: ReadOperations = {
@@ -326,7 +335,11 @@ export function createReadToolDefinition(
 							if (lookup.kind === "failed") throw lookup.error;
 							const absolutePath = lookup.candidate.absolutePath;
 							const mimeType = ops.detectImageMimeType ? await ops.detectImageMimeType(absolutePath) : undefined;
-							const previousStats = mimeType || !ops.stat ? undefined : await ops.stat(absolutePath);
+							const stats = mimeType || !ops.stat ? undefined : await ops.stat(absolutePath);
+							const previousStats =
+								stats?.mtimeMs !== undefined && stats.size !== undefined
+									? { mtimeMs: stats.mtimeMs, size: stats.size }
+									: undefined;
 							const previousRead = lastReads.get(absolutePath);
 							const repeated =
 								!force &&
