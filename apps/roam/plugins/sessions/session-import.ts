@@ -1,10 +1,9 @@
 // `SessionImport`: a session file of the Pi terminal agent (`~/.pi/agent/sessions/**/*.jsonl`) brought whole into a
 // conversation that has no entries yet: its messages with their thinking, tool calls, tool results, images and times,
 // and its compactions. The file's active branch is taken (from its last entry up to the root); other branches stay in
-// the file. Only a `.jsonl` under this server's own `~/.pi/agent/sessions` is read.
+// the file. The `.jsonl` may be anywhere on this server's disk.
 
-import { readFile, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readFile } from "node:fs/promises";
 import type { EntryDraft, EntryId } from "@earendil-works/pi-durable";
 import { type FacetHost, invalid, type PiRoamPrincipal, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
@@ -105,19 +104,13 @@ function plan(line: Line): Omit<Planned, "from"> | undefined {
 	}
 }
 
-/** The text of the session file at `path`, which is a `.jsonl` under `~/.pi/agent/sessions`. */
+/** The text of the session file at `path`, a `.jsonl` anywhere on this server's disk. */
 async function readSession(path: string): Promise<string> {
-	const refused = () => invalid("args", "sessions: only a .jsonl file under ~/.pi/agent/sessions can be imported");
-	// machine-paths: a file of this server's own disk, checked to lie under pi's session folder; never stored.
-	const root = await realpath(`${homedir()}/.pi/agent/sessions`).catch(() => {
-		throw refused();
+	if (!path.endsWith(".jsonl")) throw invalid("args", "sessions: only a .jsonl file can be imported");
+	// machine-paths: a file of this server's own disk, read once; never stored.
+	return await readFile(path, "utf8").catch(() => {
+		throw invalid("args", "sessions: cannot read that file");
 	});
-	const file = await realpath(path).catch(() => {
-		throw invalid("args", "sessions: no such file");
-	});
-	// machine-paths: as above, both are real paths of this machine.
-	if (!file.startsWith(`${root}/`) || !file.endsWith(".jsonl")) throw refused();
-	return await readFile(file, "utf8");
 }
 
 export function serveSessionImport(host: FacetHost<PiRoamPrincipal>): void {
