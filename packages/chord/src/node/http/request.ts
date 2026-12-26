@@ -32,6 +32,8 @@ export interface HttpRequest {
 	 * for limits per client; never an identity.
 	 */
 	readonly remoteAddress: string | undefined;
+	/** The address of this server that the connection arrived on (`fetch` without a connection: none). */
+	readonly localAddress: string | undefined;
 	/** The body as JSON, at most `limit` bytes (1 MiB by default): `HttpFailure` 400 when malformed, 413 when larger. */
 	json(limit?: number): Promise<JsonValue>;
 	/** The body's chunks, at most `limit` bytes (1 MiB by default): `HttpFailure` 413 past it, 400 when cut short. */
@@ -65,6 +67,7 @@ export class WebRequest implements HttpRequest {
 	readonly framer: string | undefined;
 	readonly nonce: string;
 	readonly remoteAddress: string | undefined;
+	readonly localAddress: string | undefined;
 	readonly #incoming: Incoming;
 	/** The query string (without `?`), parsed when first read. */
 	readonly #search: string;
@@ -77,6 +80,7 @@ export class WebRequest implements HttpRequest {
 		admitted: { readonly origin: string; readonly provenance: Provenance; readonly framer: string | undefined },
 		nonce: string,
 		remoteAddress: string | undefined,
+		localAddress: string | undefined,
 	) {
 		this.method = incoming.method;
 		// The URL is parsed and serialized already (dot segments resolved, `\` as `/`): only split it here.
@@ -88,6 +92,7 @@ export class WebRequest implements HttpRequest {
 		this.framer = admitted.framer;
 		this.nonce = nonce;
 		this.remoteAddress = remoteAddress;
+		this.localAddress = localAddress;
 		this.#incoming = incoming;
 	}
 

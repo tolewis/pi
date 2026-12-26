@@ -13,7 +13,18 @@ import type { Answer } from "./response.ts";
 import { UNCARRIED } from "./router.ts";
 
 /** Where a listener listens. */
-export type ListenAddress = { readonly host: string; readonly port: number };
+export type ListenAddress = {
+	readonly host: string;
+	readonly port: number;
+	/**
+	 * More addresses to listen on, with the same port. One that does not exist yet (a container bridge before the
+	 * container daemon is up) is tried again until it does; any other failure is warned about, once.
+	 */
+	readonly also?: readonly string[];
+};
+
+/** How long until an extra address that is not there yet is tried again. */
+const ALSO_RETRY_MS = 5_000;
 
 /** An answer and what its consumer calls once the body is written or abandoned (the request's scope then ends). */
 export type Served = { readonly answer: Answer; readonly finished: () => void };
@@ -32,6 +43,8 @@ export class NodeListener {
 	readonly address: ListenAddress;
 	readonly #server: Server;
 	readonly #closed: Promise<void>;
+	readonly #extra: Server[] = [];
+	readonly #timers = new Set<ReturnType<typeof setTimeout>>();
 
 	private constructor(server: Server, address: ListenAddress) {
 		this.#server = server;
@@ -59,19 +72,46 @@ export class NodeListener {
 		}
 		const address = server.address();
 		const port = typeof address === "object" && address !== null ? address.port : listen.port;
-		return new NodeListener(server, { host: listen.host, port });
+		const node = new NodeListener(server, { host: listen.host, port });
+		for (const host of listen.also ?? []) node.#also(handler, host, port);
+		return node;
+	}
+
+	/** Listens on one more address, beside the main one. */
+	#also(handler: Handler, host: string, port: number): void {
+		const server = createServer((message, res) => {
+			void request(handler, message, res).catch(() => res.destroy());
+		});
+		server.on("upgrade", handler.upgrade);
+		server.on("error", (error: NodeJS.ErrnoException) => {
+			if (error.code !== "EADDRNOTAVAIL") {
+				console.warn(`http: cannot also listen on ${host}:${port}: ${error.message}`);
+				return;
+			}
+			const again = setTimeout(() => server.listen(port, host), ALSO_RETRY_MS);
+			again.unref();
+			this.#timers.add(again);
+		});
+		server.listen(port, host);
+		this.#extra.push(server);
 	}
 
 	/** Stops accepting connections and closes the idle ones (the component's close runs next). */
 	stop(): void {
-		this.#server.close();
-		this.#server.closeIdleConnections();
+		for (const timer of this.#timers) clearTimeout(timer);
+		for (const server of [this.#server, ...this.#extra]) {
+			server.close();
+			server.closeIdleConnections();
+		}
 	}
 
 	/** Closes every connection still open and resolves once the server closed. */
 	async closed(): Promise<void> {
-		this.#server.close();
-		this.#server.closeAllConnections();
+		for (const timer of this.#timers) clearTimeout(timer);
+		for (const server of [this.#server, ...this.#extra]) {
+			server.close();
+			server.closeAllConnections();
+		}
 		await this.#closed;
 	}
 }

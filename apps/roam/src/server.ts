@@ -463,9 +463,15 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		startStep("opening the store");
 		const store = await openPrivateStore(storeFile, context);
 		closers.push((ctx) => store.close(ctx));
-		const listen: Listening = {
+		const listen: Listening & { readonly also: readonly string[] } = {
 			host: options.host ?? "127.0.0.1",
 			port: options.port,
+			// Addresses to listen on besides `host`, comma separated: a reverse proxy in a container reaches the
+			// server on the bridge's address. Admission is unchanged: only a public host name gets in there.
+			also: (process.env.PI_ROAM_ALSO_LISTEN ?? "")
+				.split(",")
+				.map((address) => address.trim())
+				.filter((address) => address !== ""),
 		};
 		// Chord retries a listen that failed; a start does not wait for a port: its first failure ends the start.
 		const unheard = Promise.withResolvers<never>();

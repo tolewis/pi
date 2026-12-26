@@ -256,7 +256,7 @@ class Component<P extends Principal> implements HttpComponent<P>, Handler {
 			return { answer: this.refusal(403, undefined, router, head) };
 		}
 		// A fresh script nonce per response (decision "A CSP nonce per response").
-		const webRequest = new WebRequest(request, admission, this.#nonces.next(), connection.remoteAddress);
+		const webRequest = new WebRequest(request, admission, this.#nonces.next(), connection.remoteAddress, connection.localAddress);
 		const match = router.route(request.method, webRequest.path);
 		if (match === "bad_path" || match === undefined) {
 			return { answer: this.refusal(match === undefined ? 404 : 400, admission, router, head) };
@@ -459,7 +459,7 @@ class Component<P extends Principal> implements HttpComponent<P>, Handler {
 		}
 		const sent = request.header("origin");
 		if (isForeign(request) || (sent !== null && sent !== admission.origin)) return refuse(stream, 403);
-		const webRequest = new WebRequest(request, admission, this.#nonces.next(), connection.remoteAddress);
+		const webRequest = new WebRequest(request, admission, this.#nonces.next(), connection.remoteAddress, connection.localAddress);
 		const principal = await this.#principal(registries, webRequest, signal);
 		if (this.#closing.signal.aborted || signal.aborted) return refuse(stream, 503);
 		// The router now: a host, a relay or a socket removed while authenticating refuses the upgrade.
