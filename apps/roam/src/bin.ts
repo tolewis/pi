@@ -87,6 +87,7 @@ import { changeCommand, installCommand, rowsCommand, type SourcePi } from "./sou
 import { watchStalls } from "./stall-watch.ts";
 import { commandStartCheck } from "./start-check.ts";
 import { lastStartFailure, START_FILE, type StartFailure, startFailureLines } from "./start-result.ts";
+import { FIRST_DELAY_MS, supervise } from "./supervisor.ts";
 import { terminalMenu } from "./terminal-menu.ts";
 
 const USAGE = `Usage: pi-roam [command] [--pi <name> | --dir <path>] [--port <n>] [--host <address>] [--public-host <name>] [--wait <s>] [--replacing <pid>] [--json]
@@ -103,6 +104,8 @@ pi-roam paths says where. --dir keeps all of a Pi in one directory, its plugins 
 Commands:
   (none)     Start the Pi's server in the background unless it runs; print its port and, with a sign-in plugin, an
              owner link (also: start)
+  start --foreground
+             Run the server under its supervisor in this process, for a service manager (systemd) to follow
   login      Get into the Pi, as often as you like; starts it unless it runs. Asks how, unless told. --radius: sign it in
              to Radius and turn on remote access, so it opens from any browser: shows a code to approve, as a QR code
              too, and a new one when it runs out. Signed in already, it asks whether to keep that account, which shows
@@ -299,6 +302,7 @@ type Flags = {
 	readonly description?: string;
 	readonly release?: string;
 	readonly "dry-run"?: boolean;
+	readonly foreground?: boolean;
 };
 
 /** Where a start listens, as its flags say: `--port`, `--host`, `--public-host`, each only when given. */
@@ -326,6 +330,7 @@ function commandLine() {
 				from: { type: "string" },
 				radius: { type: "boolean" },
 				link: { type: "boolean" },
+				foreground: { type: "boolean" },
 				device: { type: "string" },
 				yes: { type: "boolean" },
 				name: { type: "string" },
@@ -393,6 +398,7 @@ async function run([command = "start", ...rest]: readonly string[], flags: Flags
 	const logsIn = command === "login";
 	if ((flags.from !== undefined || flags.device !== undefined) && !restores) usage();
 	if (flags.radius === true && !restores && !logsIn) usage();
+	if (flags.foreground === true && command !== "start") usage();
 	if (flags.link === true && !logsIn) usage();
 	if (flags.radius === true && (flags.from !== undefined || flags.link === true)) usage();
 	const pinned = command === "server" ? pinnedDirs() : undefined;
@@ -409,6 +415,7 @@ async function run([command = "start", ...rest]: readonly string[], flags: Flags
 	const replacing = flags.replacing === undefined ? undefined : Number(flags.replacing);
 	try {
 		if (command === "server") await serve(dirs, listen);
+		else if (command === "start" && flags.foreground === true) await superviseHere(dirs, listen);
 		else if (command === "start") await start(dirs, listen, flags);
 		else if (command === "login") await login(dirs, listen, flags);
 		else if (command === "logout") await logout(dirs, flags);
@@ -728,6 +735,31 @@ function exitCodeOf(end: ServerEnd): number {
 }
 
 /**
+ * `pi-roam start --foreground`: this process is the supervisor of the Pi with the directories `resolved`, until it is
+ * stopped. Refused where the Pi runs already.
+ */
+async function superviseHere(resolved: PiDirs, listen: StartListen): Promise<void> {
+	const dirs = await openPiDirs(resolved, []);
+	if ((await serverOn(dirs.data)).kind !== "none" || (await supervisorOn(dirs.data)).kind !== "none")
+		throw new Error(`pi-roam: the Pi on ${dirs.data} runs already (stop it: pi-roam stop)`);
+	// Each start of the server is on these directories, as a background start's.
+	process.env[PINNED_DIRS] = JSON.stringify(dirs);
+	console.log(`Pi Roam on ${dirs.data}, under its supervisor; its log: ${serverLog(dirs.state)}`);
+	await supervise(dirs.data, dirs.state, serverCommand(listen), FIRST_DELAY_MS, true);
+}
+
+/** The command of the server a supervisor runs, listening as `listen` says. */
+function serverCommand(listen: StartListen): string[] {
+	return [
+		...COMMAND,
+		"server",
+		...(listen.port === undefined ? [] : ["--port", String(listen.port)]),
+		...(listen.host === undefined ? [] : ["--host", listen.host]),
+		...(listen.publicHost === undefined ? [] : ["--public-host", listen.publicHost]),
+	];
+}
+
+/**
  * Starts the server of the Pi with the directories `resolved` in the background under its supervisor unless it runs,
  * and prints its port, an owner link and, on a terminal, the command that makes the next one.
  */
@@ -990,13 +1022,7 @@ async function startedOn(
 	if (server.kind === "silent") throw new Error(`pi-roam: the server on ${dataDir} does not answer`);
 	if (server.kind === "unproven") throw new Error(unprovenHolder(serverSocket(dataDir)));
 	if (server.kind === "none" && (await supervisorOn(dataDir)).kind === "none") {
-		const command = [
-			...COMMAND,
-			"server",
-			...(listen.port === undefined ? [] : ["--port", String(listen.port)]),
-			...(listen.host === undefined ? [] : ["--host", listen.host]),
-			...(listen.publicHost === undefined ? [] : ["--public-host", listen.publicHost]),
-		];
+		const command = serverCommand(listen);
 		const supervisor = spawn(process.execPath, [...SUPERVISOR, dataDir, dirs.state, ...command], {
 			env: { ...process.env, [PINNED_DIRS]: JSON.stringify(dirs) },
 			detached: true,

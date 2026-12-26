@@ -32,7 +32,7 @@ import { type SupervisorAnswer, supervisorSocket, takeSocket } from "./local-soc
 import { asStartFailure, forgetStartFailure, keepStartFailure, START_FILE, type StartFailure } from "./start-result.ts";
 
 /** The wait before a crashed server starts again: 1 s, doubled for each crash in a row, at most 30 s. */
-const FIRST_DELAY_MS = 1000;
+export const FIRST_DELAY_MS = 1000;
 const LONGEST_DELAY_MS = 30_000;
 
 /** A server that ran this long was no crash in a row: the next wait is the first one again. */
@@ -45,16 +45,27 @@ const SETTLED_MS = 60_000;
 const TRIES = 5;
 
 /**
+ * The exit code of a supervisor in the foreground (`pi-roam start --foreground`) that was asked to hand over to another
+ * build (`pi-roam restart`): its service manager starts it again, on the build `current` names then (sysexits'
+ * `EX_TEMPFAIL`).
+ */
+const SERVICE_RESTART_EXIT = 75;
+
+/**
  * Runs the server `command` on `dataDir` until it is stopped, starting it again after each crash; its log is in
- * `stateDir`. Both the wait after a crash and the retries of a failed start begin at `firstDelayMs`.
+ * `stateDir`. Both the wait after a crash and the retries of a failed start begin at `firstDelayMs`. `service`: this
+ * process is the one a service manager follows. It starts no restart's helper, which the manager would end with it:
+ * it stops and leaves the new start to the manager.
  */
 export async function supervise(
 	dataDir: string,
 	stateDir: string,
 	command: readonly string[],
 	firstDelayMs: number,
+	service = false,
 ): Promise<void> {
 	let stopping = false;
+	let handingOver = false;
 	let child: ChildProcess | undefined;
 	let wake: (() => void) | undefined;
 	let log: Log | undefined;
@@ -76,6 +87,13 @@ export async function supervise(
 			const kind =
 				typeof request === "object" && request !== null ? (request as { kind?: unknown }).kind : undefined;
 			if (kind === "status") return { kind: "supervising", pid: process.pid, server: child?.pid ?? null, command };
+			if (kind === "hand-over" && service) {
+				handingOver = true;
+				log?.say("a restart is asked: stopping, for the service manager to start it again");
+				setImmediate(stop);
+				// The command waits for a helper that lives: the manager (this process's parent) does.
+				return { kind: "handed-over", pid: process.ppid };
+			}
 			if (kind === "hand-over") return handOver((request as { helper?: unknown }).helper, log);
 			if (kind !== "stop") return { kind: "invalid" };
 			stop();
@@ -118,7 +136,7 @@ export async function supervise(
 		if (stopping) code = 0;
 	}
 	await taken.socket.release();
-	process.exit(code);
+	process.exit(handingOver ? SERVICE_RESTART_EXIT : code);
 }
 
 /**
