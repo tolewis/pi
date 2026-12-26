@@ -179,6 +179,13 @@ describe("Files.save", () => {
 		});
 	});
 
+	it("refuses save to a folder path and to a path in a missing folder", async () => {
+		await withFiles(admin, async (files, ctx) => {
+			await refused(files.save({ path: root, text: "nope\n" }, ctx), "invalid");
+			await refused(files.save({ path: join(root, "no-such-dir", "file.txt"), text: "nope\n" }, ctx), "invalid");
+		});
+	});
+
 	it("refuses save for a Read-only user", async () => {
 		const file = join(root, "ro.txt");
 		await writeFile(file, "ro\n", "utf8");

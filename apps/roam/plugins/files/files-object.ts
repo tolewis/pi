@@ -142,7 +142,11 @@ export function serveFiles(host: FacetHost<PiRoamPrincipal>): void {
 					try {
 						target = await placed(at, path, ctx);
 					} catch (error) {
-						if (isChordError(error) && error.code === "invalid") {
+						const isNotFound =
+							isChordError(error) &&
+							error.code === "invalid" &&
+							(error.details as { message?: { key?: string } } | undefined)?.message?.key === "notFound";
+						if (isNotFound) {
 							if (expectedVersion !== undefined) return { kind: "conflict" };
 							const folder = parentPath(path);
 							if (folder === undefined) throw error;
@@ -371,8 +375,7 @@ async function saveContent(
 
 	let targetMode: number | undefined;
 	if (initialVersion !== undefined && at.env.fileMode !== undefined) {
-		const modeRes = await at.env.fileMode(target, context);
-		if (modeRes.ok) targetMode = modeRes.value;
+		targetMode = must(await at.env.fileMode(target, context));
 	}
 
 	const folder = parentPath(target);
