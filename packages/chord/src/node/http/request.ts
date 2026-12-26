@@ -34,9 +34,6 @@ export interface HttpRequest {
 	readonly remoteAddress: string | undefined;
 	/** The address of this server that the connection arrived on (`fetch` without a connection: none). */
 	readonly localAddress: string | undefined;
-	/** The two ports of the connection: with the addresses, they name it (`/proc/net/tcp` on Linux). */
-	readonly remotePort: number | undefined;
-	readonly localPort: number | undefined;
 	/** The body as JSON, at most `limit` bytes (1 MiB by default): `HttpFailure` 400 when malformed, 413 when larger. */
 	json(limit?: number): Promise<JsonValue>;
 	/** The body's chunks, at most `limit` bytes (1 MiB by default): `HttpFailure` 413 past it, 400 when cut short. */
@@ -71,8 +68,6 @@ export class WebRequest implements HttpRequest {
 	readonly nonce: string;
 	readonly remoteAddress: string | undefined;
 	readonly localAddress: string | undefined;
-	readonly remotePort: number | undefined;
-	readonly localPort: number | undefined;
 	readonly #incoming: Incoming;
 	/** The query string (without `?`), parsed when first read. */
 	readonly #search: string;
@@ -86,7 +81,6 @@ export class WebRequest implements HttpRequest {
 		nonce: string,
 		remoteAddress: string | undefined,
 		localAddress: string | undefined,
-		ports?: { readonly remotePort?: number | undefined; readonly localPort?: number | undefined },
 	) {
 		this.method = incoming.method;
 		// The URL is parsed and serialized already (dot segments resolved, `\` as `/`): only split it here.
@@ -99,8 +93,6 @@ export class WebRequest implements HttpRequest {
 		this.nonce = nonce;
 		this.remoteAddress = remoteAddress;
 		this.localAddress = localAddress;
-		this.remotePort = ports?.remotePort;
-		this.localPort = ports?.localPort;
 		this.#incoming = incoming;
 	}
 

@@ -262,7 +262,6 @@ class Component<P extends Principal> implements HttpComponent<P>, Handler {
 			this.#nonces.next(),
 			connection.remoteAddress,
 			connection.localAddress,
-			connection,
 		);
 		const match = router.route(request.method, webRequest.path);
 		if (match === "bad_path" || match === undefined) {
@@ -472,7 +471,6 @@ class Component<P extends Principal> implements HttpComponent<P>, Handler {
 			this.#nonces.next(),
 			connection.remoteAddress,
 			connection.localAddress,
-			connection,
 		);
 		const principal = await this.#principal(registries, webRequest, signal);
 		if (this.#closing.signal.aborted || signal.aborted) return refuse(stream, 503);
