@@ -5,19 +5,18 @@
 
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import {
-	AssistantEntry,
-	CompactionEntry,
-	type EntryDraft,
-	type EntryId,
-	ToolResultEntry,
-	UserEntry,
-} from "@earendil-works/pi-durable";
+import type { EntryDraft, EntryId } from "@earendil-works/pi-durable";
 import { type FacetHost, invalid, type PiRoamPrincipal, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { admitBySessionAccess } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SessionImport } from "./contract.ts";
+
+/** Durable's entry kinds, by name: a worker facet takes no value from Durable itself. */
+const USER = "pi.user";
+const ASSISTANT = "pi.assistant";
+const TOOL_RESULT = "pi.tool-result";
+const COMPACTION = "pi.compaction";
 
 /** A line of a session file, as far as this reads it. */
 interface Line {
@@ -73,12 +72,12 @@ function plan(line: Line): Omit<Planned, "from"> | undefined {
 	const at = Date.parse(line.timestamp ?? "") || 0;
 	// Cast: the file's messages are pi-ai's own, written by pi.
 	const user = (content: unknown) =>
-		({ kind: UserEntry.kind, model: [{ role: "user", content, timestamp: at }] }) as unknown as EntryDraft;
+		({ kind: USER, model: [{ role: "user", content, timestamp: at }] }) as unknown as EntryDraft;
 	if (line.type === "compaction") {
 		const summary = `The conversation history before this point was compacted into the following summary:\n\n<summary>\n${line.summary ?? ""}\n</summary>`;
 		const draft = user([{ type: "text", text: summary }]);
 		return {
-			draft: { ...draft, kind: CompactionEntry.kind, data: { reason: "manual" } },
+			draft: { ...draft, kind: COMPACTION, data: { reason: "manual" } },
 			keeps: line.firstKeptEntryId,
 		};
 	}
@@ -89,11 +88,11 @@ function plan(line: Line): Omit<Planned, "from"> | undefined {
 	const model = [message] as unknown as EntryDraft["model"];
 	switch (message.role) {
 		case "user":
-			return { draft: { kind: UserEntry.kind, model } };
+			return { draft: { kind: USER, model } };
 		case "assistant":
-			return { draft: { kind: AssistantEntry.kind, model } };
+			return { draft: { kind: ASSISTANT, model } };
 		case "toolResult":
-			return { draft: { kind: ToolResultEntry.kind, model, data: { diagnostics: [] } } };
+			return { draft: { kind: TOOL_RESULT, model, data: { diagnostics: [] } } };
 		case "custom":
 			return { draft: user(message.content) };
 		case "bashExecution": {
