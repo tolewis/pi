@@ -70,6 +70,7 @@ import {
 	type FolderRead,
 } from "../contract.ts";
 import { fileSearch } from "../file-source.ts";
+import { versionOf } from "../files-object.ts";
 import { downloadPath, pagePath, uploadPath } from "../own.ts";
 
 /** A test relay framed by a shell, as the Radius plugin's relay is (`test/plugins/relay-probe`). */
@@ -217,6 +218,7 @@ describe("the machine rule", () => {
 			kind: "text",
 			text: "hello",
 			size: 5,
+			version: versionOf(new TextEncoder().encode("hello")),
 		});
 		assert.match((await files.download({ path: join(dir, "a.txt") }, context)).url, /^\/x\/pi\.files\/download\//);
 		// The machine's home as its host gives it: the server's `home` (a folder in the test's own root).
@@ -335,6 +337,7 @@ describe("Pi's data folder", () => {
 			kind: "text",
 			text: "inside",
 			size: 6,
+			version: versionOf(new TextEncoder().encode("inside")),
 		});
 		const found = await files.search({ folder: data, query: "files-note" }, context);
 		assert.ok(found.files.some(({ path }) => path === "files-note.txt"));
@@ -607,7 +610,7 @@ describe("a file's content", () => {
 		const { files } = await filesOf(await someone());
 		assert.deepEqual(
 			await files.read({ path: join(dir, "full.txt") }, context),
-			{ kind: "text", text, size: FILES_TEXT_MAX },
+			{ kind: "text", text, size: FILES_TEXT_MAX, version: versionOf(new TextEncoder().encode(text)) },
 			"a text of the limit is shown",
 		);
 	});
@@ -916,7 +919,12 @@ describe("a session's participant", () => {
 		const { url, path } = await attached(await signedIn(ben), session, "note.txt");
 		assert.equal((await bearer(uploadPath(session, device, path))).status, 403, "a bearer to its path is refused");
 		assert.equal((await addressed(url, "hi")).status, 200, "attach's address lands");
-		assert.deepEqual(await files.read({ path }, context), { kind: "text", text: "hi", size: 2 });
+		assert.deepEqual(await files.read({ path }, context), {
+			kind: "text",
+			text: "hi",
+			size: 2,
+			version: versionOf(new TextEncoder().encode("hi")),
+		});
 	});
 
 	it("Read lands an attachment, never over an existing file", async () => {
@@ -925,7 +933,12 @@ describe("a session's participant", () => {
 		const { url, path } = await attached(await signedIn(ben), session, "note.txt");
 		assert.equal((await addressed(url, "mine")).status, 200, "the attachment lands");
 		assert.notEqual((await addressed(url, "over")).status, 200, "never over it");
-		assert.deepEqual(await files.read({ path }, context), { kind: "text", text: "mine", size: 4 });
+		assert.deepEqual(await files.read({ path }, context), {
+			kind: "text",
+			text: "mine",
+			size: 4,
+			version: versionOf(new TextEncoder().encode("mine")),
+		});
 	});
 
 	it("Read lands two attachments of one name as two files", async () => {
@@ -940,8 +953,18 @@ describe("a session's participant", () => {
 			landed.map((response) => response.status),
 			[200, 200],
 		);
-		assert.deepEqual(await files.read({ path: first.path }, context), { kind: "text", text: "one", size: 3 });
-		assert.deepEqual(await files.read({ path: second.path }, context), { kind: "text", text: "two", size: 3 });
+		assert.deepEqual(await files.read({ path: first.path }, context), {
+			kind: "text",
+			text: "one",
+			size: 3,
+			version: versionOf(new TextEncoder().encode("one")),
+		});
+		assert.deepEqual(await files.read({ path: second.path }, context), {
+			kind: "text",
+			text: "two",
+			size: 3,
+			version: versionOf(new TextEncoder().encode("two")),
+		});
 	});
 
 	it("is refused through a link inside to a file outside that isn't there, as to one that is", async () => {

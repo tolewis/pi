@@ -4,6 +4,7 @@ import { constants, createWriteStream, type Dir, type Stats, type WriteStream } 
 import {
 	access,
 	appendFile,
+	chmod as chmodFile,
 	type FileHandle,
 	lstat,
 	mkdir,
@@ -1202,6 +1203,32 @@ export class NodeExecutionEnv implements ExecutionEnv {
 		if (aborted) return aborted;
 		try {
 			return fileInfoFromStats(resolved, await lstat(resolved));
+		} catch (error) {
+			return err(toFileError(error, resolved));
+		}
+	}
+
+	async fileMode(path: string, context: Context): Promise<Result<number | undefined, FileError>> {
+		const resolved = resolvePath(this.cwd, path);
+		const aborted = abortResult<number | undefined>(context.abortSignal, resolved);
+		if (aborted) return aborted;
+		if (process.platform === "win32") return ok(undefined);
+		try {
+			const stats = await lstat(resolved);
+			return ok(stats.mode & 0o7777);
+		} catch (error) {
+			return err(toFileError(error, resolved));
+		}
+	}
+
+	async chmod(path: string, mode: number, context: Context): Promise<Result<void, FileError>> {
+		const resolved = resolvePath(this.cwd, path);
+		const aborted = abortResult<void>(context.abortSignal, resolved);
+		if (aborted) return aborted;
+		if (process.platform === "win32") return ok(undefined);
+		try {
+			await chmodFile(resolved, mode & 0o7777);
+			return ok(undefined);
 		} catch (error) {
 			return err(toFileError(error, resolved));
 		}

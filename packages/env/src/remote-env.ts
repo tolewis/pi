@@ -722,6 +722,71 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 		return result.ok ? result.value : result;
 	}
 
+	async fileMode(path: string, context: Context): Promise<Result<number | undefined, FileError>> {
+		const info = await this.connection.info();
+		if (nodePlatform(info).platform === "win32") return ok(undefined);
+		let resolved: string;
+		try {
+			resolved = await this.#resolve(path, context.abortSignal);
+		} catch (error) {
+			return err(toFileError(error, path));
+		}
+		const aborted = abortResult<number | undefined>(context.abortSignal, resolved);
+		if (aborted) return aborted;
+		const quoted = `'${resolved.replaceAll("'", "'\\''")}'`;
+		const cmd = `stat -c '%a' ${quoted} 2>/dev/null || stat -f '%Lp' ${quoted}`;
+		let stdout = "";
+		let stderr = "";
+		const res = await this.exec(
+			cmd,
+			{
+				onOutput: (text, _ctx, info) => {
+					if (info.stream === "stderr") stderr += text;
+					else stdout += text;
+				},
+			},
+			context,
+		);
+		if (!res.ok) return err(new FileError("unknown", res.error.message, resolved));
+		if (res.value.exitCode !== 0) {
+			const code = stderr.includes("No such file") ? "not_found" : "unknown";
+			return err(new FileError(code, stderr.trim() || "stat failed", resolved));
+		}
+		const parsed = Number.parseInt(stdout.trim(), 8);
+		if (Number.isNaN(parsed)) return err(new FileError("unknown", `Invalid mode: ${stdout.trim()}`, resolved));
+		return ok(parsed & 0o7777);
+	}
+
+	async chmod(path: string, mode: number, context: Context): Promise<Result<void, FileError>> {
+		const info = await this.connection.info();
+		if (nodePlatform(info).platform === "win32") return ok(undefined);
+		let resolved: string;
+		try {
+			resolved = await this.#resolve(path, context.abortSignal);
+		} catch (error) {
+			return err(toFileError(error, path));
+		}
+		const aborted = abortResult<void>(context.abortSignal, resolved);
+		if (aborted) return aborted;
+		const quoted = `'${resolved.replaceAll("'", "'\\''")}'`;
+		const octal = (mode & 0o7777).toString(8).padStart(3, "0");
+		let stderr = "";
+		const res = await this.exec(
+			`chmod ${octal} ${quoted}`,
+			{
+				onOutput: (text, _ctx, info) => {
+					if (info.stream === "stderr") stderr += text;
+				},
+			},
+			context,
+		);
+		if (!res.ok) return err(new FileError("unknown", res.error.message, resolved));
+		if (res.value.exitCode !== 0) {
+			return err(new FileError("unknown", stderr.trim() || "chmod failed", resolved));
+		}
+		return ok(undefined);
+	}
+
 	listDir(path: string, context: Context): Promise<Result<FileInfo[], FileError>> {
 		return this.#fileOp(path, context, async (resolved) => {
 			const { handle } = await this.#openDir(resolved);
