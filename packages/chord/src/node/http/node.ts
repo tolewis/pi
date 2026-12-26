@@ -227,11 +227,12 @@ function webRequestOf(message: IncomingMessage, url: string, signal?: AbortSigna
 
 /** What a Node socket knows of its connection. */
 export function connectionOf(message: IncomingMessage): Connection {
-	const { localAddress, localPort, remoteAddress } = message.socket;
+	const { localAddress, localPort, remoteAddress, remotePort } = message.socket;
 	return {
 		...(localAddress === undefined ? {} : { localAddress }),
 		...(localPort === undefined ? {} : { localPort }),
 		...(remoteAddress === undefined ? {} : { remoteAddress }),
+		...(remotePort === undefined ? {} : { remotePort }),
 	};
 }
 

@@ -18,6 +18,7 @@ export type Connection = {
 	readonly localAddress?: string;
 	readonly localPort?: number;
 	readonly remoteAddress?: string;
+	readonly remotePort?: number;
 };
 
 /** An admitted request: its provenance, its own origin, the origin allowed to frame it (a relay's), how it came. */
