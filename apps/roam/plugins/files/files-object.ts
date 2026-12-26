@@ -5,7 +5,9 @@
 // so typing pauses and a closed list keep it. A download's, a page's or an upload's address is signed in for its file
 // only.
 
+import { createHash } from "node:crypto";
 import {
+	BACKGROUND_CONTEXT,
 	type Context,
 	type Ctx,
 	constant,
@@ -15,9 +17,12 @@ import {
 	type FollowObserver,
 	forbidden,
 	invalid,
+	parentPath,
 	type PiRoamPrincipal,
 	pathParts,
 	type Reference,
+	reportError,
+	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { placedFolder, Things } from "@earendil-works/pi-roam/v1/server";
@@ -33,6 +38,7 @@ import {
 	type FileContent,
 	type FileEntry,
 	Files,
+	type FileSaveResult,
 	type FilesReach,
 	type FoundEntry,
 	type HomeRead,
@@ -125,6 +131,14 @@ export function serveFiles(host: FacetHost<PiRoamPrincipal>): void {
 				read: async ({ path }, ctx) => {
 					const at = await reach(ctx);
 					return content(at, await placed(at, path, ctx), ctx);
+				},
+				save: async ({ path, text, expectedVersion }, ctx) => {
+					if (place !== undefined) throw saveNeedsUse();
+					const at = await reach(ctx);
+					const bytes = UTF8_ENCODE.encode(text);
+					if (bytes.byteLength > FILES_TEXT_MAX) throw saveTooLarge();
+					const target = await placed(at, path, ctx);
+					return saveContent(at, target, bytes, expectedVersion, ctx);
 				},
 				download: async ({ path, lasts }, ctx) => {
 					const at = await reach(ctx);
@@ -273,6 +287,12 @@ const ABSENT: FoundEntry = { kind: "absent" };
 
 /** Decodes UTF-8 strictly: a file that isn't is downloaded. */
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
+const UTF8_ENCODE = new TextEncoder();
+
+/** SHA-256 hex version of file bytes. */
+export function versionOf(bytes: Uint8Array): string {
+	return createHash("sha256").update(bytes).digest("hex");
+}
 
 /** File `path`'s content: its text when it is UTF-8 without NUL of at most `FILES_TEXT_MAX` bytes, else its size. */
 async function content(at: MachineHost, path: string, context: Context): Promise<FileContent> {
@@ -283,13 +303,73 @@ async function content(at: MachineHost, path: string, context: Context): Promise
 		const bytes = must(await reader.read(0, size, context));
 		if (bytes.includes(0)) return { kind: "download", size };
 		try {
-			return { kind: "text", text: UTF8.decode(bytes), size };
+			return { kind: "text", text: UTF8.decode(bytes), size, version: versionOf(bytes) };
 		} catch {
 			return { kind: "download", size };
 		}
 	} finally {
 		await reader.close(context);
 	}
+}
+
+/**
+ * Writes `bytes` to resolved file `target` whole and atomically via a temp file in the same folder. When
+ * `expectedVersion` is given and does not match the current file's SHA-256 hex version (or the file is missing),
+ * returns `{ kind: "conflict", current }` without writing.
+ */
+async function saveContent(
+	at: MachineHost,
+	target: string,
+	bytes: Uint8Array,
+	expectedVersion: string | undefined,
+	context: Context,
+): Promise<FileSaveResult> {
+	const info = await at.env.fileInfo(target, context);
+	if (!info.ok) {
+		if (info.error.code === "not_found" && expectedVersion !== undefined) {
+			return { kind: "conflict" };
+		}
+		must(info);
+	} else if (info.value.kind !== "file") {
+		throw notFile(target);
+	}
+	if (expectedVersion !== undefined) {
+		const reader = must(await at.env.openBinaryReader(target, { noFollow: true }, context));
+		try {
+			const { size } = must(await reader.info(context));
+			const current = versionOf(must(await reader.read(0, size, context)));
+			if (current !== expectedVersion) {
+				return { kind: "conflict", current };
+			}
+		} finally {
+			await reader.close(context);
+		}
+	}
+	const folder = parentPath(target);
+	if (folder === undefined) throw notFile(target);
+	const temp = joined(folder, `.pi-roam-save-${uuidv7()}`);
+	try {
+		must(await at.env.writeFile(temp, bytes, context));
+		must(await at.env.flushFile(temp, context));
+		must(await at.env.renameFile(temp, target, context));
+	} catch (error) {
+		const removed = await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);
+		if (!removed.ok) {
+			reportError(`files: a save's temp file ${temp} was not removed`, removed.error, BACKGROUND_CONTEXT);
+		}
+		throw error;
+	}
+	const flushed = await at.env.flushDir(folder, BACKGROUND_CONTEXT);
+	if (!flushed.ok) {
+		reportError(`files: ${folder} was not flushed after a save landed`, flushed.error, BACKGROUND_CONTEXT);
+	}
+	const saved = must(await at.env.fileInfo(target, context));
+	return {
+		kind: "saved",
+		size: bytes.byteLength,
+		modified: Math.max(0, Math.floor(saved.mtimeMs)) as EpochMs,
+		version: versionOf(bytes),
+	};
 }
 
 /**
@@ -323,6 +403,16 @@ function viewOnly() {
 /** The refusal of a folder made by a person with Read alone. */
 function makeNeedsUse() {
 	return forbidden("files: making a folder needs Use on the machine", { message: messages.message("makeNeedsUse") });
+}
+
+/** The refusal of a file saved by a person with Read alone. */
+function saveNeedsUse() {
+	return forbidden("files: saving a file needs Use on the machine", { message: messages.message("saveNeedsUse") });
+}
+
+/** The refusal of text larger than `FILES_TEXT_MAX` passed to `Files.save`. */
+function saveTooLarge() {
+	return invalid("args", `files: text exceeds ${FILES_TEXT_MAX} bytes`, { message: messages.message("saveTooLarge") });
 }
 
 /** The refusal of a page that isn't HTML. */

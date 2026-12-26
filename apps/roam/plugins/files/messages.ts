@@ -96,6 +96,10 @@ export const messages = filesPlugin.messages({
 		viewOnly: "Only people who may use this machine can upload here.",
 		/** A folder made by a person with Read on the machine (not Use). */
 		makeNeedsUse: "Only people who may use this machine can make folders here.",
+		/** A file saved by a person with Read on the machine (not Use). */
+		saveNeedsUse: "Only people who may use this machine can save files here.",
+		/** Text larger than `FILES_TEXT_MAX` passed to `Files.save`. */
+		saveTooLarge: "This file is too large to save here.",
 		/** A path full by another system than the machine's (`C:\work` on a POSIX machine). */
 		notFullPath: "This isn't a full path on this machine.",
 		unreachable: "This machine can't be reached now.",

@@ -148,12 +148,33 @@ export type FilesAdmitted = Static<typeof FilesAdmitted>;
 
 /** A file's content: its text (at most `FILES_TEXT_MAX` bytes of UTF-8), or only its size (it must be downloaded). */
 export const FileContent = union([
-	obj({ kind: lit("text"), text: str(), size: int({ min: 0 }) }),
+	obj({ kind: lit("text"), text: str(), size: int({ min: 0 }), version: opt(str()) }),
 	obj({ kind: lit("download"), size: int({ min: 0 }) }),
 ]);
 
 /** A file's content (see `FileContent`). */
 export type FileContent = Static<typeof FileContent>;
+
+/**
+ * What `Files.save` answered: `saved` with the file's new size, modification time and version (SHA-256 hex of the
+ * bytes written), or `conflict` when the file changed on disk since the version the editor opened (`current` is the
+ * version now on disk, or absent if the file was removed).
+ */
+export const FileSaveResult = union([
+	obj({
+		kind: lit("saved"),
+		size: int({ min: 0 }),
+		modified: int<EpochMs>({ min: 0 }),
+		version: str(),
+	}),
+	obj({
+		kind: lit("conflict"),
+		current: opt(str()),
+	}),
+]);
+
+/** What `Files.save` answered (see `FileSaveResult`). */
+export type FileSaveResult = Static<typeof FileSaveResult>;
 
 /** What a name in a folder is: nothing (confirmed absent), or an entry, a link as itself (never followed). */
 export const FoundEntry = union([obj({ kind: lit("absent") }), obj({ kind: lit("present"), entry: FileEntry })]);
@@ -278,6 +299,13 @@ export const Files = filesPlugin.remote("files", {
 		complete: method(obj({ folder: FilePath, prefix: str({ max: 255, pattern: "^[^/\\\\]*$" }) }), FilesCompleted),
 		/** File `path`'s content: its text when it is UTF-8 of at most `FILES_TEXT_MAX` bytes, else only its size. */
 		read: method(obj({ path: FilePath }), FileContent),
+		/**
+		 * Writes `text` (UTF-8) to file `path` whole and atomically, following links (`canonicalPath`). Refused for Read
+		 * (`saveNeedsUse`), for text over `FILES_TEXT_MAX` bytes (`saveTooLarge`), and for a path that is no file. When
+		 * `expectedVersion` is given and does not match the file's current SHA-256 hex version (or the file is absent),
+		 * answers `{ kind: "conflict", current }` without writing.
+		 */
+		save: method(obj({ path: FilePath, text: str(), expectedVersion: opt(str()) }), FileSaveResult),
 		/**
 		 * Where a browser downloads file `path` from: its download address, signed in as the calling
 		 * sign-in for that file only (a link carries no bearer token), lasting as `lasts` says (`once` when left out).
