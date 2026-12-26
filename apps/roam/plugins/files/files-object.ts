@@ -17,8 +17,9 @@ import {
 	type FollowObserver,
 	forbidden,
 	invalid,
-	parentPath,
+	isChordError,
 	type PiRoamPrincipal,
+	parentPath,
 	pathParts,
 	type Reference,
 	reportError,
@@ -37,8 +38,8 @@ import {
 	FILES_TEXT_MAX,
 	type FileContent,
 	type FileEntry,
-	Files,
 	type FileSaveResult,
+	Files,
 	type FilesReach,
 	type FoundEntry,
 	type HomeRead,
@@ -137,7 +138,22 @@ export function serveFiles(host: FacetHost<PiRoamPrincipal>): void {
 					const at = await reach(ctx);
 					const bytes = UTF8_ENCODE.encode(text);
 					if (bytes.byteLength > FILES_TEXT_MAX) throw saveTooLarge();
-					const target = await placed(at, path, ctx);
+					let target: string;
+					try {
+						target = await placed(at, path, ctx);
+					} catch (error) {
+						if (isChordError(error) && error.code === "invalid") {
+							if (expectedVersion !== undefined) return { kind: "conflict" };
+							const folder = parentPath(path);
+							if (folder === undefined) throw error;
+							const placedDir = await placed(at, folder, ctx);
+							const name = path.slice(folder.length).replace(/^[/\\]+/, "");
+							if (name === "" || name.includes("/") || name.includes("\\")) throw error;
+							target = joined(placedDir, name);
+						} else {
+							throw error;
+						}
+					}
 					return saveContent(at, target, bytes, expectedVersion, ctx);
 				},
 				download: async ({ path, lasts }, ctx) => {
@@ -285,8 +301,8 @@ export function entryOf(listed: Listed): FileEntry {
 /** A name confirmed absent: one value. */
 const ABSENT: FoundEntry = { kind: "absent" };
 
-/** Decodes UTF-8 strictly: a file that isn't is downloaded. */
-const UTF8 = new TextDecoder("utf-8", { fatal: true });
+/** Decodes UTF-8 strictly while preserving any leading BOM: a file that isn't UTF-8 is downloaded. */
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const UTF8_ENCODE = new TextEncoder();
 
 /** SHA-256 hex version of file bytes. */
@@ -312,10 +328,30 @@ async function content(at: MachineHost, path: string, context: Context): Promise
 	}
 }
 
+/** Reads the SHA-256 hex version of `target`, or `undefined` if it does not exist. */
+async function readVersion(at: MachineHost, target: string, context: Context): Promise<string | undefined> {
+	const info = await at.env.fileInfo(target, context);
+	if (!info.ok) {
+		if (info.error.code === "not_found") return undefined;
+		throw must(info);
+	}
+	if (info.value.kind !== "file") throw notFile(target);
+	const reader = must(await at.env.openBinaryReader(target, { noFollow: true }, context));
+	try {
+		const { size } = must(await reader.info(context));
+		return versionOf(must(await reader.read(0, size, context)));
+	} finally {
+		await reader.close(context);
+	}
+}
+
 /**
- * Writes `bytes` to resolved file `target` whole and atomically via a temp file in the same folder. When
- * `expectedVersion` is given and does not match the current file's SHA-256 hex version (or the file is missing),
- * returns `{ kind: "conflict", current }` without writing.
+ * Writes `bytes` to resolved file `target` whole and atomically via a temp file in the same folder.
+ * - Existing file: `expectedVersion` is required and must match both before staging and directly before rename.
+ *   When omitted or stale, returns `{ kind: "conflict", current }` without overwriting.
+ * - New file: `expectedVersion` may be omitted only when the file does not exist; if a file appears before rename,
+ *   returns `{ kind: "conflict", current }` without overwriting.
+ * - Mode preservation: reads the target's mode and applies it to the empty temp file BEFORE writing `bytes`.
  */
 async function saveContent(
 	at: MachineHost,
@@ -324,33 +360,51 @@ async function saveContent(
 	expectedVersion: string | undefined,
 	context: Context,
 ): Promise<FileSaveResult> {
-	const info = await at.env.fileInfo(target, context);
-	if (!info.ok) {
-		if (info.error.code === "not_found" && expectedVersion !== undefined) {
-			return { kind: "conflict" };
-		}
-		must(info);
-	} else if (info.value.kind !== "file") {
-		throw notFile(target);
-	}
-	if (expectedVersion !== undefined) {
-		const reader = must(await at.env.openBinaryReader(target, { noFollow: true }, context));
-		try {
-			const { size } = must(await reader.info(context));
-			const current = versionOf(must(await reader.read(0, size, context)));
-			if (current !== expectedVersion) {
-				return { kind: "conflict", current };
-			}
-		} finally {
-			await reader.close(context);
+	const initialVersion = await readVersion(at, target, context);
+	if (initialVersion === undefined) {
+		if (expectedVersion !== undefined) return { kind: "conflict" };
+	} else {
+		if (expectedVersion === undefined || initialVersion !== expectedVersion) {
+			return { kind: "conflict", current: initialVersion };
 		}
 	}
+
+	let targetMode: number | undefined;
+	if (initialVersion !== undefined && at.env.fileMode !== undefined) {
+		const modeRes = await at.env.fileMode(target, context);
+		if (modeRes.ok) targetMode = modeRes.value;
+	}
+
 	const folder = parentPath(target);
 	if (folder === undefined) throw notFile(target);
 	const temp = joined(folder, `.pi-roam-save-${uuidv7()}`);
 	try {
+		// Create empty temp file and apply the target's mode BEFORE writing any content.
+		must(await at.env.writeFile(temp, new Uint8Array(), context));
+		if (targetMode !== undefined && at.env.chmod !== undefined) {
+			must(await at.env.chmod(temp, targetMode, context));
+		}
 		must(await at.env.writeFile(temp, bytes, context));
 		must(await at.env.flushFile(temp, context));
+
+		// Re-check version (or absence for a new file) directly before the atomic rename.
+		const latestVersion = await readVersion(at, target, context);
+		if (expectedVersion === undefined) {
+			if (latestVersion !== undefined) {
+				const removed = await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);
+				if (!removed.ok) {
+					reportError(`files: a save's temp file ${temp} was not removed`, removed.error, BACKGROUND_CONTEXT);
+				}
+				return { kind: "conflict", current: latestVersion };
+			}
+		} else if (latestVersion !== expectedVersion) {
+			const removed = await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);
+			if (!removed.ok) {
+				reportError(`files: a save's temp file ${temp} was not removed`, removed.error, BACKGROUND_CONTEXT);
+			}
+			return latestVersion === undefined ? { kind: "conflict" } : { kind: "conflict", current: latestVersion };
+		}
+
 		must(await at.env.renameFile(temp, target, context));
 	} catch (error) {
 		const removed = await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);

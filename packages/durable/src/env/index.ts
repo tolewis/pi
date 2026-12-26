@@ -316,6 +316,16 @@ export interface FileSystem {
 	flushDir(path: string, context: Context): Promise<Result<void, FileError>>;
 	renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>>;
 	fileInfo(path: string, context: Context): Promise<Result<FileInfo, FileError>>;
+	/**
+	 * Optional: permission bits (`stats.mode & 0o7777`) of `path` without following a final symlink. Answers
+	 * `undefined` where the platform has no POSIX mode (Windows).
+	 */
+	fileMode?(path: string, context: Context): Promise<Result<number | undefined, FileError>>;
+	/**
+	 * Optional: sets permission bits (`mode & 0o7777`) on `path`. On platforms without POSIX modes (Windows), this is
+	 * a no-op returning `ok(undefined)`.
+	 */
+	chmod?(path: string, mode: number, context: Context): Promise<Result<void, FileError>>;
 	listDir(path: string, context: Context): Promise<Result<FileInfo[], FileError>>;
 	/**
 	 * Optional: the files, directories and symbolic links below a directory, at any depth, for indexes such as file
