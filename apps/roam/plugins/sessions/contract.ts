@@ -695,6 +695,24 @@ export const AgentConversation = sessionsPlugin.remote("agent-conversation", {
 	},
 });
 
+/**
+ * A session file of the Pi terminal agent brought into one conversation (`session-import.ts`): `run` appends the file's
+ * active branch to it in one commit. A remote of its own, so that `AgentConversation` stays as clients know it.
+ */
+export const SessionImport = sessionsPlugin.remote("import", {
+	version: 1,
+	params: { session: SessionId, conversation: ConversationKey },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: {
+		run: method(
+			obj({ path: str({ min: 1, max: 4096 }) }),
+			obj({ entries: int({ min: 0 }), otherBranches: int({ min: 0 }) }),
+		),
+	},
+	ticks: { configure: { gives: ["run"] } },
+});
+
 /** Dollars spent, by kind: the five amounts of pi-ai's `Usage["cost"]`, summed. */
 const Costs = obj({
 	input: num({ min: 0 }),
