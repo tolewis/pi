@@ -1,0 +1,21 @@
+[package]
+name = "pi-roam-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pi Roam for Linux: a native window that shows the page of a Pi on this or another machine"
+
+[workspace]
+
+[dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+javascriptcore-rs = "1.1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = { version = "2", features = ["serde"] }
+webkit2gtk = { version = "2.0.2", features = ["v2_40"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

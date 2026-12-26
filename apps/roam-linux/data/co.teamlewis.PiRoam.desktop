@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pi Roam
+Comment=Your Pi, on every machine you have
+Exec=pi-roam-desktop
+Icon=co.teamlewis.PiRoam
+Terminal=false
+Categories=Development;IDE;
+StartupWMClass=co.teamlewis.PiRoam
+StartupNotify=true
