@@ -354,31 +354,3 @@ describe("fileMode and chmod", () => {
 		if (!res.ok) expect(res.error.code).toBe("not_found");
 	});
 });
-
-describe("fileMode and chmod", () => {
-	it.skipIf(process.platform === "win32")("reads and sets modes 0755, 0600, and 0644", async () => {
-		const { env } = environment();
-		for (const mode of [0o755, 0o600, 0o644]) {
-			const name = `mode-${mode.toString(8)}.sh`;
-			const file = join(env.cwd, name);
-			writeFileSync(file, "#!/bin/sh\n");
-			getOrThrow(await env.chmod!(file, mode, context));
-			expect(getOrThrow(await env.fileMode!(file, context))).toBe(mode);
-		}
-	});
-
-	it.skipIf(process.platform === "win32")("handles paths with spaces and single quotes", async () => {
-		const { env } = environment();
-		const file = join(env.cwd, "it's a script.sh");
-		writeFileSync(file, "#!/bin/sh\n");
-		getOrThrow(await env.chmod!(file, 0o755, context));
-		expect(getOrThrow(await env.fileMode!(file, context))).toBe(0o755);
-	});
-
-	it.skipIf(process.platform === "win32")("returns not_found for a missing file", async () => {
-		const { env } = environment();
-		const res = await env.fileMode!(join(env.cwd, "missing.txt"), context);
-		expect(res.ok).toBe(false);
-		if (!res.ok) expect(res.error.code).toBe("not_found");
-	});
-});
